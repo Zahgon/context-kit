@@ -27,24 +27,11 @@ class TokenBreakdown:
     @property
     def total(self) -> int:
         """Total token count across all categories."""
-        return (
-            self.text
-            + self.thinking
-            + self.tool_calls
-            + self.tool_results
-            + self.images
-        )
+        pass
 
     def as_dict(self) -> dict[str, int]:
         """Return breakdown as dictionary."""
-        return {
-            "text": self.text,
-            "thinking": self.thinking,
-            "tool_calls": self.tool_calls,
-            "tool_results": self.tool_results,
-            "images": self.images,
-            "total": self.total,
-        }
+        pass
 
 
 def _char_based_estimate(text: str) -> int:

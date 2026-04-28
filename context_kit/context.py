@@ -73,23 +73,7 @@ class Context:
         Returns:
             Tuple of (system_messages, turns).
         """
-        turns: list[list[Message]] = []
-        current_turn: list[Message] = []
-        system_messages: list[Message] = []
-
-        for msg in self.messages:
-            if msg.role == "system":
-                system_messages.append(msg)
-                continue
-            current_turn.append(msg)
-            if msg.role == "user":
-                turns.append(current_turn)
-                current_turn = []
-
-        if current_turn:
-            turns.append(current_turn)
-
-        return system_messages, turns
+        pass
 
     def compress_by_rule(
         self,
@@ -128,118 +112,7 @@ class Context:
             >>> # Archive to memory (same path as get_memory_tools)
             >>> ctx = ctx.compress_by_rule(keep_tool_uses=3, memory_path="./agent_data")
         """
-        if not self.messages:
-            return Context(messages=[])
-
-        exclude_tools = exclude_tools or []
-        result_messages: list[Message] = []
-        cleared_count = 0
-        archive_items: list[tuple[str, str]] = []  # (key, content)
-
-        # Count tool messages to determine which to keep
-        tool_indices: list[int] = []
-        for i, msg in enumerate(self.messages):
-            if msg.role == "tool":
-                tool_indices.append(i)
-
-        # Indices of tool messages to keep (most recent N)
-        keep_indices = (
-            set(tool_indices[-keep_tool_uses:]) if keep_tool_uses > 0 else set()
-        )
-
-        # Count assistant turns with thinking for clearing
-        thinking_turn_indices: list[int] = []
-        for i, msg in enumerate(self.messages):
-            if msg.role == "assistant" and isinstance(msg.content, list):
-                has_thinking = any(
-                    isinstance(b, dict) and b.get("type") == "thinking"
-                    for b in msg.content
-                )
-                if has_thinking:
-                    thinking_turn_indices.append(i)
-
-        # Indices of thinking turns to keep
-        keep_thinking_indices = (
-            set(thinking_turn_indices[-keep_thinking_turns:])
-            if keep_thinking_turns > 0
-            else set()
-        )
-
-        for i, msg in enumerate(self.messages):
-            # Handle tool results
-            if msg.role == "tool":
-                tool_name = msg.name or "unknown"
-
-                # Check if should be excluded or kept
-                if tool_name in exclude_tools or i in keep_indices:
-                    result_messages.append(msg)
-                    continue
-
-                # Clear this tool result
-                cleared_count += 1
-                original_content = (
-                    msg.content if isinstance(msg.content, str) else str(msg.content)
-                )
-
-                if memory_path:
-                    # Archive to memory
-                    archive_key = f"tool_{cleared_count:03d}_{tool_name}"
-                    archive_items.append((archive_key, original_content))
-                    placeholder = f"[Tool result cleared. Use memory_read('/memories/{archive_key}.md') to retrieve.]"
-                else:
-                    placeholder = "[Tool result cleared]"
-
-                cleared_msg = Message(
-                    role=msg.role,
-                    content=placeholder,
-                    name=msg.name,
-                    tool_call_id=msg.tool_call_id,
-                    metadata={"cleared": True, "original_tool": tool_name},
-                )
-                result_messages.append(cleared_msg)
-                continue
-
-            # Handle thinking blocks
-            if (
-                clear_thinking
-                and msg.role == "assistant"
-                and isinstance(msg.content, list)
-            ):
-                if i not in keep_thinking_indices:
-                    # Clear thinking blocks from this message
-                    new_content = []
-                    for block in msg.content:
-                        if isinstance(block, dict) and block.get("type") == "thinking":
-                            new_content.append(
-                                {"type": "text", "text": "[Thinking cleared]"}
-                            )
-                        else:
-                            new_content.append(block)
-
-                    cleared_msg = Message(
-                        role=msg.role,
-                        content=new_content,
-                        name=msg.name,
-                        tool_call_id=msg.tool_call_id,
-                        tool_calls=msg.tool_calls,
-                        metadata={**msg.metadata, "thinking_cleared": True},
-                    )
-                    result_messages.append(cleared_msg)
-                    continue
-
-            # Keep other messages as-is
-            result_messages.append(msg)
-
-        # Archive to memory if path provided
-        if memory_path and archive_items:
-            from context_kit import memory
-
-            config = memory.init(path=memory_path)
-            for key, content in archive_items:
-                archive_path = f"/memories/{key}.md"
-                memory.create(archive_path, content, config=config)
-
-        return Context(messages=result_messages)
+        pass
 
     async def compress_by_model(
         self,
@@ -267,65 +140,7 @@ class Context:
             >>> llm = from_litellm(model="gpt-4o-mini")
             >>> ctx = await ctx.compress_by_model(llm, keep_recent=3)
         """
-        from context_kit.llm import call_llm
-
-        if not self.messages:
-            return Context(messages=[])
-
-        system_messages, turns = self._split_by_user_turns()
-
-        # Not enough turns to compress
-        if len(turns) <= keep_recent:
-            return Context(messages=list(self.messages))
-
-        # Split into old and recent turns
-        old_turns = turns[:-keep_recent] if keep_recent > 0 else turns
-        recent_turns = turns[-keep_recent:] if keep_recent > 0 else []
-
-        old_messages = [msg for turn in old_turns for msg in turn]
-        recent_messages = [msg for turn in recent_turns for msg in turn]
-
-        if not old_messages:
-            return Context(messages=list(self.messages))
-
-        # Build text to summarize
-        text_parts = []
-        for msg in old_messages:
-            content = msg.content
-            if isinstance(content, str):
-                text_parts.append(f"{msg.role}: {content}")
-            elif isinstance(content, list):
-                for block in content:
-                    if isinstance(block, dict) and block.get("type") == "text":
-                        text_parts.append(f"{msg.role}: {block.get('text', '')}")
-
-        if instruction is None:
-            instruction = "Preserve: key decisions, unresolved issues. Discard: exploratory attempts."
-
-        prompt = f"""Summarize concisely.
-{instruction}
-
-Conversation:
-{chr(10).join(text_parts)}
-
-Summary:"""
-
-        summary = await call_llm(llm, prompt)
-
-        summary_msg = Message(
-            role="system",
-            content=f"[Previous conversation summary]\n{summary}",
-            metadata={"is_summary": True},
-        )
-
-        # Build result
-        result_messages: list[Message] = []
-        if keep_system:
-            result_messages.extend(system_messages)
-        result_messages.append(summary_msg)
-        result_messages.extend(recent_messages)
-
-        return Context(messages=result_messages)
+        pass
 
     # === Format Conversion ===
 
@@ -378,8 +193,7 @@ Summary:"""
         **kwargs: Any,
     ) -> Context:
         """Add a message and return new Context."""
-        new_msg = Message(role=role, content=content, **kwargs)
-        return Context(messages=self.messages + [new_msg])
+        pass
 
     # === Display ===
 
@@ -397,9 +211,7 @@ Summary:"""
         Returns:
             TokenBreakdown with per-category token counts.
         """
-        return estimate_tokens_by_type(
-            self.to_dict(), method=method, image_tokens=image_tokens
-        )
+        pass
 
     def display(
         self,
@@ -427,57 +239,7 @@ Summary:"""
             >>> ctx = Context.from_openai(messages)
             >>> ctx.display(max_tokens=128000)
         """
-        from rich.console import Console
-
-        if max_tokens <= 0:
-            raise ValueError("max_tokens must be positive")
-
-        if console is None:
-            console = Console()
-
-        # Handle empty context
-        if not self.messages:
-            console.print("[dim]Empty context (0 tokens)[/dim]")
-            return
-
-        # Get breakdown
-        breakdown = self.get_token_breakdown()
-        used = breakdown.total
-        pct_used = (used / max_tokens) * 100
-
-        def fmt_k(n: int) -> str:
-            """Format number as 'X.Xk' (thousands with 1 decimal)."""
-            return f"{n / 1000:.1f}k"
-
-        # Header with status color
-        if pct_used < 75:
-            status_color = "green"
-        elif pct_used < 90:
-            status_color = "yellow"
-        else:
-            status_color = "red"
-
-        header = (
-            f"[bold]Context Usage[/bold] "
-            f"({fmt_k(used)} / {fmt_k(max_tokens)} tokens - "
-            f"[{status_color}]{pct_used:.1f}%[/{status_color}])"
-        )
-
-        if used > max_tokens:
-            overflow = used - max_tokens
-            header += f" [red bold]OVERFLOW: +{fmt_k(overflow)}[/red bold]"
-
-        console.print(header)
-
-        # Grid
-        if show_grid:
-            grid = self._render_token_grid(breakdown, max_tokens)
-            console.print(grid)
-
-        # Legend
-        if show_legend:
-            legend = self._render_legend(breakdown, max_tokens)
-            console.print(legend)
+        pass
 
     def _render_token_grid(
         self,
@@ -487,86 +249,8 @@ Summary:"""
         rows: int = 2,
     ) -> Any:
         """Render visual grid of token usage."""
-        from rich.text import Text
-
-        total_cells = width * rows
-        # Use max of total or max_tokens for cell calculation
-        divisor = max(breakdown.total, max_tokens)
-
-        categories = [
-            (breakdown.text, "cyan"),
-            (breakdown.thinking, "magenta"),
-            (breakdown.tool_calls, "yellow"),
-            (breakdown.tool_results, "green"),
-            (breakdown.images, "blue"),
-        ]
-
-        # Calculate cells per category
-        cells: list[str] = []
-        for count, color in categories:
-            n_cells = round((count / divisor) * total_cells) if divisor > 0 else 0
-            cells.extend([color] * n_cells)
-
-        # Fill remaining with dim (available space)
-        available_cells = total_cells - len(cells)
-        if available_cells > 0:
-            cells.extend(["dim"] * available_cells)
-        elif available_cells < 0:
-            # Truncate if overflow (shouldn't happen often)
-            cells = cells[:total_cells]
-
-        # Build text with newlines
-        text = Text()
-        for i, color in enumerate(cells):
-            char = "\u25a0" if color != "dim" else "\u25a1"  # ■ or □
-            text.append(char, style=color)
-            if (i + 1) % width == 0 and i < len(cells) - 1:
-                text.append("\n")
-
-        return text
+        pass
 
     def _render_legend(self, breakdown: TokenBreakdown, max_tokens: int) -> Any:
         """Render legend table."""
-        from rich.table import Table
-
-        def fmt_k(n: int) -> str:
-            """Format number as 'X.Xk' (thousands with 1 decimal)."""
-            return f"{n / 1000:.1f}k"
-
-        table = Table(show_header=False, box=None, padding=(0, 2))
-        table.add_column(width=30)
-        table.add_column(width=30)
-
-        categories = [
-            ("text", breakdown.text, "cyan"),
-            ("thinking", breakdown.thinking, "magenta"),
-            ("tool_calls", breakdown.tool_calls, "yellow"),
-            ("tool_results", breakdown.tool_results, "green"),
-            ("images", breakdown.images, "blue"),
-        ]
-
-        available = max(0, max_tokens - breakdown.total)
-
-        # Build items list (only categories with tokens > 0)
-        items: list[str] = []
-        for name, count, color in categories:
-            if count > 0:
-                pct = (count / max_tokens) * 100 if max_tokens > 0 else 0
-                items.append(
-                    f"[{color}]\u25a0[/{color}] {name}: {fmt_k(count)} ({pct:.1f}%)"
-                )
-
-        # Add available space
-        if available > 0:
-            pct = (available / max_tokens) * 100
-            items.append(
-                f"[dim]\u25a1[/dim] available: {fmt_k(available)} ({pct:.1f}%)"
-            )
-
-        # Arrange in 2-column layout
-        for i in range(0, len(items), 2):
-            col1 = items[i] if i < len(items) else ""
-            col2 = items[i + 1] if i + 1 < len(items) else ""
-            table.add_row(col1, col2)
-
-        return table
+        pass

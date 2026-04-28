@@ -114,17 +114,7 @@ def from_openai(
     """
 
     def _call(prompt: str) -> str:
-        messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": prompt})
-
-        response = client.chat.completions.create(
-            model=model,
-            messages=messages,
-            **kwargs,
-        )
-        return response.choices[0].message.content or ""
+        pass
 
     return _call
 
@@ -154,17 +144,7 @@ def from_openai_async(
     """
 
     async def _call(prompt: str) -> str:
-        messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": prompt})
-
-        response = await client.chat.completions.create(
-            model=model,
-            messages=messages,
-            **kwargs,
-        )
-        return response.choices[0].message.content or ""
+        pass
 
     return _call
 
@@ -196,22 +176,7 @@ def from_anthropic(
     """
 
     def _call(prompt: str) -> str:
-        create_kwargs: dict[str, Any] = {
-            "model": model,
-            "max_tokens": max_tokens,
-            "messages": [{"role": "user", "content": prompt}],
-            **kwargs,
-        }
-        if system_prompt:
-            create_kwargs["system"] = system_prompt
-
-        response = client.messages.create(**create_kwargs)
-        # Extract text from content blocks
-        text_parts = []
-        for block in response.content:
-            if hasattr(block, "text"):
-                text_parts.append(block.text)
-        return "".join(text_parts)
+        pass
 
     return _call
 
@@ -243,21 +208,7 @@ def from_anthropic_async(
     """
 
     async def _call(prompt: str) -> str:
-        create_kwargs: dict[str, Any] = {
-            "model": model,
-            "max_tokens": max_tokens,
-            "messages": [{"role": "user", "content": prompt}],
-            **kwargs,
-        }
-        if system_prompt:
-            create_kwargs["system"] = system_prompt
-
-        response = await client.messages.create(**create_kwargs)
-        text_parts = []
-        for block in response.content:
-            if hasattr(block, "text"):
-                text_parts.append(block.text)
-        return "".join(text_parts)
+        pass
 
     return _call
 
@@ -288,24 +239,7 @@ def from_litellm(
     """
 
     def _call(prompt: str) -> str:
-        try:
-            import litellm
-        except ImportError as err:
-            raise ImportError(
-                "litellm is not installed. Install with: pip install litellm"
-            ) from err
-
-        messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": prompt})
-
-        response = litellm.completion(
-            model=model,
-            messages=messages,
-            **kwargs,
-        )
-        return response.choices[0].message.content or ""
+        pass
 
     return _call
 
@@ -334,23 +268,6 @@ def from_litellm_async(
     """
 
     async def _call(prompt: str) -> str:
-        try:
-            import litellm
-        except ImportError as err:
-            raise ImportError(
-                "litellm is not installed. Install with: pip install litellm"
-            ) from err
-
-        messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": prompt})
-
-        response = await litellm.acompletion(
-            model=model,
-            messages=messages,
-            **kwargs,
-        )
-        return response.choices[0].message.content or ""
+        pass
 
     return _call

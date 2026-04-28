@@ -106,18 +106,7 @@ def configure(
     max_read_lines: int = 1000,
 ) -> SelectConfig:
     """Configure global defaults for select operations."""
-    global _default_config
-    _default_config = SelectConfig(
-        base_path=base_path,
-        max_depth=max_depth,
-        max_results=max_results,
-        max_file_size=max_file_size,
-        max_line_length=max_line_length,
-        max_read_lines=max_read_lines,
-    )
-    if base_path:
-        logger.info("Select configured with base_path: %s", _default_config.base_path)
-    return _default_config
+    pass
 
 
 def list_dir(
